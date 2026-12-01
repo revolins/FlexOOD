@@ -2,6 +2,8 @@
 backbone rows (alone and with FLEX).
 
     python -m flex_www.collab.run --mode weights   --weights review_weights/ogbl-collab --inputs review_data/ogbl-collab
+    python -m flex_www.collab.run --mode weights   --weights review_weights/ogbl-collab --inputs review_data/ogbl-collab \
+                                  --flexplus review_data/ogbl-collab/flexplus.npz          (adds the FLEX+ rows)
     python -m flex_www.collab.run --mode train     --weights review_weights/ogbl-collab --inputs review_data/ogbl-collab
     python -m flex_www.collab.run --mode baselines --weights <camera-ready dir>/ogbl-collab
     python -m flex_www.collab.run --mode backbones --weights <camera-ready dir>/ogbl-collab \
@@ -18,6 +20,8 @@ Pipeline (10 GCN seeds x 3 twin seeds = 30 runs; a GCN seed's score is the mean 
                  g_ad = pick(S1, AD)             S_AD = S1 + g_ad a6 csd z_AD           (row ISS10+AD)
                  g_cn = pick(S_AD, CN_REC2)      S_CN = S_AD + g_cn a6 csd z_CN         (row ISS10+AD+CN_REC2 = the paper row)
                the same weights are applied to the test-time channels; Hits@50 / Hits@20 on the official test split
+  6 FLEX+      (--flexplus) S_CN + gamma u c: the cutoff channel on pairs near the Hits@50 cutoff (flexplus.py); rows
+               FLEX+ (twin + trees, the paper's FLEX+ row) and its single-model arms FLEX+|twin, FLEX+|trees_depth_input
 Nothing is fitted or selected on test.
 
 weights   GCN checkpoints (<weights>/gcn/seed<s>_{model,predictor}.pt) and the 20 ISS models (<weights>/iss/<id>/) are
@@ -41,6 +45,7 @@ import numpy as np
 import torch
 
 from . import channels as CH
+from . import flexplus as FP
 from . import fuse
 from . import iss as ISS
 from . import rstar_age10 as RS
@@ -149,17 +154,26 @@ def hits_table(rows, run_seeds, npos):
     return out
 
 
-def fused_table(c, I, ch, heuristics=True):
+def fused_table(c, I, ch, heuristics=True, flexplus=None, keep_scores=False):
+    """Validation picks, test rows and their Hits table. flexplus: path of the FLEX+ data file (adds the FLEX+ rows on top
+    of ISS10+AD+CN_REC2, see flexplus.py); keep_scores: also return the per-run test score vectors ('scores')."""
     runs, units = picks(c, I, ch, heuristics)
     rows = test_rows(I, ch, runs, units, heuristics)
-    return {'rows': hits_table(rows, [r['gcn_seed'] for r in runs], c.npos), 'runs': runs, 'units': units}
+    if flexplus is not None:
+        d = FP.FlexPlusData(flexplus)
+        d.check_layout(c, runs)
+        rows.update(FP.rows(rows[FP.BASE_ROW], d))
+    out = {'rows': hits_table(rows, [r['gcn_seed'] for r in runs], c.npos), 'runs': runs, 'units': units}
+    if keep_scores:
+        out['scores'] = rows
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------- modes
-def flex(c, weights, inputs, device, iss_models=None):
+def flex(c, weights, inputs, device, iss_models=None, flexplus=None, keep_scores=False):
     I = shared_channels(c, Path(weights) / 'iss', inputs, device, iss_models)
     g = score_checkpoints(c, ckpts(Path(weights) / 'gcn'), GCN_JOBS, device)
-    return fused_table(c, I, rstar_channels(c, I, g))
+    return fused_table(c, I, rstar_channels(c, I, g), flexplus=flexplus, keep_scores=keep_scores)
 
 
 def backbones(c, weights, iss_root, inputs, device, methods=BACKBONES):
@@ -226,6 +240,8 @@ def main():
     ap.add_argument('--out', default='output/collab')
     ap.add_argument('--device', default='cuda:0')
     ap.add_argument('--data_root', default=None)
+    ap.add_argument('--flexplus', default=None, help='weights / train modes: FLEX+ data file (review_data/ogbl-collab/flexplus.npz); '
+                                                    'adds the FLEX+ rows (off by default)')
     a = ap.parse_args()
     dev = torch.device(a.device)
     out = Path(a.out)
@@ -237,7 +253,7 @@ def main():
         res = backbones(c, a.weights, a.iss, a.inputs, dev)
     else:
         iss_models = train_iss_models(c, out, dev) if a.mode == 'train' else None
-        res = flex(c, a.weights, a.inputs, dev, iss_models)
+        res = flex(c, a.weights, a.inputs, dev, iss_models, flexplus=a.flexplus)
     (out / f'collab_{a.mode}.json').write_text(json.dumps(res, indent=1, default=float))
     for k, v in (res['rows'] if 'rows' in res else res).items():
         log(f'{k:18s} H50 {100 * v["H50"]["mean"]:.2f} +/- {100 * v["H50"]["std"]:.2f}   H20 {100 * v["H20"]["mean"]:.2f}')

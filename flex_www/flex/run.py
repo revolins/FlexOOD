@@ -2,6 +2,8 @@
 
     python -m flex_www.flex.run --config configs/flex/<cell>.yaml --mode train   [--out DIR] [--device cuda:0]
     python -m flex_www.flex.run --config configs/flex/<cell>.yaml --mode weights --ckpt DIR [--ref RUN.json]
+    python -m flex_www.flex.run --config configs/flex/<Amazon cell | dblp>.yaml --mode weights --ckpt review_weights/<cell>/RSTAR_ISS \
+                                --flexplus review_data/<amazon | dblp>/flexplus_<cell>.npz   (adds the FLEX+ row)
 
 train    the full row: train the encoder for every seed (AUG rows: replay aux loss + combined epoch selection), fit the
          channels on the train graph, run the validation picks, report every metric at its selection epoch; writes
@@ -315,9 +317,10 @@ def checkpoint_paths(cfg, ckpt_dir, seed, run_idx, dataset):
     return d / cfg.spec.checkpoint_name(dataset, run_idx, 'model'), d / cfg.spec.checkpoint_name(dataset, run_idx, 'predictor')
 
 
-def weights_mode(cfg, device, ckpt_dir, ref=None, log=print, check_picks=True):
+def weights_mode(cfg, device, ckpt_dir, ref=None, log=print, check_picks=True, flexplus=None):
     """Eval once per seed from the row's checkpoints, refit channels, rerun the picks. ref: dict of the run JSON that wrote
-    the weights (optional). Returns rec (headline metric only)."""
+    the weights (optional). flexplus: FLEX+ data file of an Amazon cell or DBLP (flex_www.flex.flexplus); adds rec['flexplus'].
+    Returns rec (headline metric only)."""
     spec, row = cfg.spec, cfg.row
     graphs, edges, P, base, states = {}, {}, {}, {}, {}
     bs, mf, metric, last_ctx = None, None, None, None
@@ -363,7 +366,24 @@ def weights_mode(cfg, device, ckpt_dir, ref=None, log=print, check_picks=True):
     t = [v[1] for v in rec['per_seed'][metric]]
     rec['test_mean'], rec['test_std'] = float(np.mean(t)), float(np.std(t))
     log(f"{cfg.cell} {cfg.variant}: test {metric} {100 * rec['test_mean']:.2f} +- {100 * rec['test_std']:.2f}")
+    if flexplus is not None:
+        rec['flexplus'] = flexplus_rows(cfg, flexplus, seeds, P, chans, edges, rec['picks'], mf, metric, log)
     return rec
+
+
+def flexplus_rows(cfg, path, seeds, P, chans, edges, picks, mf, metric, log=print):
+    """FLEX+ (Amazon cells, DBLP): the FLEX fused predictions of each seed plus its cutoff term on its test pairs."""
+    from .flexplus import fuse_preds, load_data
+    d = load_data(path)
+    per = []
+    for s in seeds:
+        d.check_pairs(s, np.vstack([edges[s][3].numpy().reshape(-1, 2), edges[s][4].numpy().reshape(-1, 2)]))
+        Q = fuse_preds(fuse(P[s], chans[s], s, picks['g'], picks.get('b', 1.0)), d, s)
+        per.append(tuple(float(x) for x in mf.full(Q)[metric][1:3]))
+    t = [v[1] for v in per]
+    out = {'per_seed': {metric: per}, 'test_mean': float(np.mean(t)), 'test_std': float(np.std(t))}
+    log(f"{cfg.cell} FLEX+: test {metric} {100 * out['test_mean']:.2f} +- {100 * out['test_std']:.2f}")
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ dumped captures
@@ -392,6 +412,7 @@ def main():
     ap.add_argument('--ckpt', help='weights mode: directory of the row checkpoints')
     ap.add_argument('--ref', help='weights mode: JSON of the run that wrote the weights')
     ap.add_argument('--warm_start_dir', help='Amazon train mode: source-domain checkpoints')
+    ap.add_argument('--flexplus', help='weights mode, Amazon cells / dblp: FLEX+ data file (review_data/amazon/flexplus_<cell>.npz, review_data/dblp/flexplus_dblp.npz)')
     ap.add_argument('--data_root')
     ap.add_argument('--out', default='output/flex')
     ap.add_argument('--device', default='cuda:0' if torch.cuda.is_available() else 'cpu')
@@ -402,12 +423,15 @@ def main():
         rec = train_mode(cfg, dev, Path(a.out) / cfg.variant / cfg.cell)
     else:
         ref = json.loads(Path(a.ref).read_text()) if a.ref else None
-        rec = weights_mode(cfg, dev, a.ckpt, ref)
+        rec = weights_mode(cfg, dev, a.ckpt, ref, flexplus=a.flexplus)
         Path(a.out).mkdir(parents=True, exist_ok=True)
         (Path(a.out) / f'{cfg.cell}_weights.json').write_text(json.dumps(rec, indent=1, default=str))
     m = rec['metric']
     t = np.array([v[1] for v in rec['per_seed'][m]])
     print(f"{cfg.cell} {cfg.variant} test {m}: {100 * t.mean():.2f} +- {100 * t.std():.2f}", flush=True)
+    if 'flexplus' in rec:
+        t = np.array([v[1] for v in rec['flexplus']['per_seed'][m]])
+        print(f"{cfg.cell} FLEX+ test {m}: {100 * t.mean():.2f} +- {100 * t.std():.2f}", flush=True)
 
 
 if __name__ == '__main__':

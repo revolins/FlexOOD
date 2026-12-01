@@ -1,0 +1,9 @@
+# FLEX+ on few-shot DBLP: the reranker channel's frozen settings (flex_www/flex/flexplus.py, DBLP section).
+# Copied from the original run's frozen recipe.
+base_variant: RSTAR_ISS               # the FLEX row of configs/flex/dblp.yaml (g = [0, 0, 1]), MRR selection state
+weights: review_weights/dblp/RSTAR_ISS
+data: review_data/dblp/flexplus_dblp.npz
+variant: pair_u                       # pair columns only (primary); u fraction 1
+gamma: 2.0                            # median of the author-grouped validation fold picks
+u: median over validation queries of (top-1 - top-5 negative fused score)
+hgb: {max_iter: 300, learning_rate: 0.05, max_leaf_nodes: 15, min_samples_leaf: 20, l2_regularization: 1.0, random_state: seed}

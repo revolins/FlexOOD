@@ -21,3 +21,10 @@ Trained weights for the four headline FLEX+GCN results, 10 seeds each. `MANIFEST
 **ogbl-collab:**
 - `gcn/seed<s>_*.pt` are the 10 GCN backbones.
 - `iss/<id>/{model.pt,cfg.json}` are the 20 trained ISS models.
+- `cutoff_twin/seed<s>.pt` are the 10 validation-trained cutoff twins of FLEX+ (`state`, and the `mu` / `sd` of the 52-column token). FLEX+'s label-free test-time data is in `review_data/ogbl-collab/flexplus.npz`. FLEX+ reports Hits@50 73.02 ± 0.31.
+
+**Amazon FLEX+ (`Photo_to_Computers/RSTAR_ISS/`, `Computers_to_Photo/RSTAR_ISS/`):**
+- `seed<s>_{model,predictor}.pt` are the FLEX encoder / predictor states (Hits@50 selection) that the FLEX+ read fused onto. FLEX+'s label-free data is in `review_data/amazon/flexplus_<cell>.npz`. FLEX+ reports Hits@50 60.88 ± 2.87 (P→C) and 73.00 ± 3.30 (C→P).
+
+**DBLP FLEX+ (`dblp/RSTAR_ISS/`):**
+- `seed<s>_{model,predictor}.pt` are the FLEX encoder / predictor states (MRR selection) that the FLEX+ read fused onto. FLEX+'s label-free data is in `review_data/dblp/flexplus_dblp.npz`. FLEX+ reports MRR 29.91 ± 0.76.

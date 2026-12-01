@@ -1,0 +1,15 @@
+# FLEX+ on the Amazon cross-domain cells: the cutoff channel's frozen settings (flex_www/flex/flexplus.py).
+# Copied from the original run's deploy settings. Band, ramp and tree hyper-parameters are the collab ones
+# (configs/collab/flexplus.yaml); only the tree seeds differ.
+base_variant: RSTAR_ISS               # the FLEX row of configs/flex/<cell>.yaml, Hits@50 selection state
+cells:
+  Photo_to_Computers:
+    weights: review_weights/Photo_to_Computers/RSTAR_ISS
+    data: review_data/amazon/flexplus_Photo_to_Computers.npz
+  Computers_to_Photo:
+    weights: review_weights/Computers_to_Photo/RSTAR_ISS
+    data: review_data/amazon/flexplus_Computers_to_Photo.npz
+K: 50                                 # locator rank per pool block (Hits@50)
+pool_blocks: 40                       # pool = 40 blocks of uniform non-edges, each the size of the validation negatives
+tree_seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+gamma: median of the seed's 6 validation fold picks (3 fold seeds x 2 halves), K = 50, grid [0, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0]
